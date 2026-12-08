@@ -114,6 +114,44 @@ def lint(paras):
         out += attach_report(paras)["warnings"]
     except Exception:  # noqa: BLE001 — 붙임 대조가 실패해도 다른 검사는 돌려준다
         pass
+    for w in privacy_lint(paras):
+        if w not in seen:
+            seen.add(w)
+            out.append(w)
+    return out
+
+
+# ------------------------------------------------------------------ 개인정보 자동 탐지
+RRN_RE = re.compile(r"(?<!\d)(\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))\s*-\s*([1-4]\d{6})(?!\d)")
+MOBILE_RE = re.compile(r"(?<!\d)(01[016789])\s*[-.]\s*(\d{3,4})\s*[-.]\s*(\d{4})(?!\d)")
+EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
+
+
+def privacy_lint(paras):
+    """문서 본문에서 마스킹되지 않은 개인정보(주민등록번호·휴대전화·개인 이메일)를 탐지."""
+    out, seen = [], set()
+    for p in paras:
+        t = (p.get("text") if isinstance(p, dict) else str(p)) or ""
+        for m in RRN_RE.finditer(t):
+            val = f"{m.group(1)}-{m.group(2)[0]}******"
+            msg = f"개인정보 의심(주민등록번호): 「{val}」 — 문서에서 삭제하거나 마스킹하세요"
+            if msg not in seen:
+                seen.add(msg)
+                out.append(msg)
+        for m in MOBILE_RE.finditer(t):
+            val = f"{m.group(1)}-****-{m.group(3)}"
+            msg = f"개인정보 의심(휴대전화번호): 「{val}」 — 학교 대표번호 사용 또는 마스킹을 확인하세요"
+            if msg not in seen:
+                seen.add(msg)
+                out.append(msg)
+        for m in EMAIL_RE.finditer(t):
+            addr = m.group(1)
+            if addr.lower().endswith(("example.com", "example.kr", "sen.go.kr", "korea.kr")):
+                continue
+            msg = f"개인정보 의심(개인 이메일): 「{addr}」 — 공문서 노출 여부를 확인하세요"
+            if msg not in seen:
+                seen.add(msg)
+                out.append(msg)
     return out
 
 
